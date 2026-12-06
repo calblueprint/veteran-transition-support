@@ -154,7 +154,7 @@ function MyEvents({ userId }: { userId: string }) {
                   {rows.map(event => (
                     <li key={event.id} className={styles.card}>
                       <h3>
-                        <Link href={`/workshops/${event.workshop.id}`}>
+                        <Link href={`/events/${event.workshop.id}`}>
                           {event.workshop.name}
                         </Link>
                       </h3>
