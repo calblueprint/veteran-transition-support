@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { jobAdminAccess } from "../lib/job-admin-access.ts";
 
-test("jobs admin routes and writes use the same PostgreSQL membership check", async t => {
+test("jobs writes and the admin layout lookup use the same membership table", async t => {
   const db = new PGlite();
   t.after(() => db.close());
   const admin = "11111111-1111-4111-8111-111111111111";
@@ -34,17 +33,18 @@ test("jobs admin routes and writes use the same PostgreSQL membership check", as
   await db.exec("set role authenticated");
   const signIn = id =>
     db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
-  const membership = async () => ({
-    data: (await db.query("select public.can_manage_jobs() as admin")).rows[0]
-      .admin,
-    error: null,
-  });
+  // Mirrors lib/supabase/admin-access.ts, which the (admin) layout relies on.
+  const lookupSelf = async id =>
+    (await db.query("select id from admin_users where id = $1", [id])).rows;
+  const canManage = async () =>
+    (await db.query("select public.can_manage_jobs() as ok")).rows[0].ok;
   const create = () =>
     db.query(
       "insert into jobs (title, company, location, description, apply_link) values ('Instructor','Example','Remote','Teach skills','https://example.com/apply') returning id",
     );
   await signIn(admin);
-  assert.deepEqual(await jobAdminAccess(admin, membership), { admin });
+  assert.deepEqual(await lookupSelf(admin), [{ id: admin }]);
+  assert.equal(await canManage(), true);
   const {
     rows: [{ id }],
   } = await create();
@@ -59,9 +59,10 @@ test("jobs admin routes and writes use the same PostgreSQL membership check", as
   );
 
   await signIn(participant);
-  assert.deepEqual(await jobAdminAccess(participant, membership), {
-    redirect: "/profile",
-  });
+  assert.deepEqual(await lookupSelf(participant), []);
+  assert.equal(await canManage(), false);
+  // Participants cannot enumerate admin accounts.
+  assert.deepEqual((await db.query("select id from admin_users")).rows, []);
   await assert.rejects(create(), { code: "42501" });
   assert.deepEqual(
     (await db.query("update jobs set title='Unauthorized' returning id")).rows,
@@ -84,8 +85,5 @@ test("jobs admin routes and writes use the same PostgreSQL membership check", as
   );
   assert.deepEqual((await db.query("select * from jobs")).rows, []);
   await db.exec("set role anon");
-  assert.deepEqual(await jobAdminAccess(undefined, membership), {
-    redirect: "/login",
-  });
   await assert.rejects(create(), { code: "42501" });
 });

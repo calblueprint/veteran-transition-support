@@ -4,6 +4,12 @@ create table if not exists public.admin_users (
 );
 alter table public.admin_users enable row level security;
 revoke insert, update, delete, truncate, references, trigger on public.admin_users from public, anon, authenticated;
+-- lib/supabase/admin-access.ts reads the caller's own row with their session,
+-- so enabling RLS here must keep that self-lookup working.
+grant select on public.admin_users to authenticated;
+drop policy if exists admin_users_read_own on public.admin_users;
+create policy admin_users_read_own on public.admin_users for select to authenticated
+  using (id = (select auth.uid()));
 
 -- Check only the current caller. No client needs to enumerate admin accounts.
 create function public.can_manage_jobs() returns boolean
