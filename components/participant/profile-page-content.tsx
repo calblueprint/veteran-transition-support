@@ -445,7 +445,15 @@ function ProfileEditor({
                   label="Highest education level"
                   error={errors.education_level}
                 >
-                  <select {...input("education_level")}>
+                  <select
+                    {...input("education_level")}
+                    aria-describedby={[
+                      "education_level-hint",
+                      errors.education_level && "education_level-error",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
                     <option value="">Not provided</option>
                     {EDUCATION_LEVELS.map(option => (
                       <option key={option.value} value={option.value}>
@@ -453,18 +461,30 @@ function ProfileEditor({
                       </option>
                     ))}
                   </select>
+                  <p id="education_level-hint" className={styles.editHint}>
+                    Select the highest level you completed.
+                  </p>
                 </Field>
                 <Field
                   name="education_history"
-                  label="Education history"
+                  label="Education history (schools, degrees, training)"
                   error={errors.education_history}
                 >
                   <textarea
                     {...input("education_history")}
+                    aria-describedby={[
+                      "education_history-hint",
+                      errors.education_history && "education_history-error",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                     rows={4}
                     maxLength={10000}
                     placeholder="Schools, degrees or training, and dates"
                   />
+                  <p id="education_history-hint" className={styles.editHint}>
+                    List each school or program with dates.
+                  </p>
                 </Field>
                 <Field
                   name="employment_history"
@@ -484,7 +504,7 @@ function ProfileEditor({
             <dl className={styles.details}>
               <Detail label="Highest education level" value={education} />
               <Detail
-                label="Education history"
+                label="Education history (schools, degrees, training)"
                 value={profile.education_history}
               />
               <Detail
