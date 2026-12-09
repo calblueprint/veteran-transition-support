@@ -122,6 +122,10 @@ for (const kind of ["signed out", "different account", "auth failure"]) {
     });
     await assert.rejects(api.list(userId), /session changed/);
     await assert.rejects(api.cancel(userId, "one"), /session changed/);
+    await assert.rejects(
+      api.cancelForWorkshop(userId, "workshop-one"),
+      /session changed/,
+    );
     assert.equal(requests.length, 0);
   });
 }
@@ -141,6 +145,104 @@ test("query errors are retryable and do not appear as an empty list", async () =
   const { api } = fixture(() => ({ status: 403, body: { message: "denied" } }));
   await assert.rejects(api.list(userId), /Could not load/);
 });
+
+test("cancelForWorkshop finds the matching registration and My Events reflects cancellation", async () => {
+  let rows = [event("one", "2099-01-01"), event("two", "2099-02-01")];
+  const { api, requests } = fixture(request => {
+    if (request.method === "PATCH") {
+      assert.deepEqual(request.body, { attendance_status: "cancelled" });
+      assert.equal(request.url.searchParams.get("id"), "eq.two");
+      assert.equal(
+        request.url.searchParams.get("participant_id"),
+        `eq.${userId}`,
+      );
+      assert.equal(
+        request.url.searchParams.get("or"),
+        "(attendance_status.is.null,attendance_status.neq.cancelled)",
+      );
+      rows = rows.filter(row => row.id !== "two");
+      return { body: [{ id: "two" }] };
+    }
+    return { body: rows };
+  });
+  await api.cancelForWorkshop(userId, "workshop-two");
+  assert.deepEqual(
+    (await api.list(userId)).map(row => row.id),
+    ["one"],
+  );
+  assert.equal(requests.filter(row => row.method === "PATCH").length, 1);
+});
+
+for (const [description, rows, pattern] of [
+  ["missing or cancelled", [], /no longer available/],
+  ["different workshop", [event("two", "2099-01-01")], /no longer available/],
+  ["past", [event("one", "2000-01-01")], /Past events cannot be cancelled/],
+]) {
+  test(`cancelForWorkshop rejects ${description} registrations without writing`, async () => {
+    const { api, requests } = fixture(() => ({ body: rows }));
+    await assert.rejects(
+      api.cancelForWorkshop(userId, "workshop-one"),
+      pattern,
+    );
+    assert.ok(requests.every(row => row.method === "GET"));
+  });
+}
+
+test("cancelForWorkshop rechecks a registration removed after lookup", async () => {
+  let reads = 0;
+  const { api, requests } = fixture(() => ({
+    body: ++reads === 1 ? [event("one", "2099-01-01")] : [],
+  }));
+  await assert.rejects(
+    api.cancelForWorkshop(userId, "workshop-one"),
+    /no longer available/,
+  );
+  assert.ok(requests.every(row => row.method === "GET"));
+});
+
+for (const switchAt of [2, 3]) {
+  test(`cancelForWorkshop rejects an account switch at authentication ${switchAt}`, async () => {
+    const { api, client, requests } = fixture(() => ({
+      body: [event("one", "2099-01-01")],
+    }));
+    let calls = 0;
+    client.auth.getUser = async () => ({
+      data: { user: { id: ++calls < switchAt ? userId : "other" } },
+      error: null,
+    });
+    await assert.rejects(
+      api.cancelForWorkshop(userId, "workshop-one"),
+      /session changed/,
+    );
+    assert.ok(requests.every(row => row.method === "GET"));
+  });
+}
+
+test("cancelForWorkshop propagates lookup errors", async () => {
+  const { api, requests } = fixture(() => ({
+    status: 403,
+    body: { message: "denied" },
+  }));
+  await assert.rejects(
+    api.cancelForWorkshop(userId, "workshop-one"),
+    /Could not load/,
+  );
+  assert.ok(requests.every(row => row.method === "GET"));
+});
+
+for (const status of [200, 403]) {
+  test(`cancelForWorkshop propagates failed or zero-row writes (${status})`, async () => {
+    const { api } = fixture(request =>
+      request.method === "PATCH"
+        ? { status, body: status === 200 ? [] : { message: "denied" } }
+        : { body: [event("one", "2099-01-01")] },
+    );
+    await assert.rejects(
+      api.cancelForWorkshop(userId, "workshop-one"),
+      /Could not cancel/,
+    );
+  });
+}
 
 for (const status of [200, 403]) {
   test(`failed or zero-row cancellation (${status}) does not claim success`, async () => {

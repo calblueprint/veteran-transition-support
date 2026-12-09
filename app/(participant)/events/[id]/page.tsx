@@ -1,7 +1,7 @@
 "use client";
 
 import type { Workshop } from "@/types/workshop";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -13,20 +13,55 @@ import {
   fetchWorkshop,
   fetchWorkshopRegistrationCount,
 } from "@/actions/supabase/queries/workshops";
+import { useAuth } from "@/contexts/AuthContext";
+import { createMyEventsData, isPastEvent, localToday } from "@/lib/my-events";
+import { supabase } from "@/lib/supabase";
+
+const api = createMyEventsData(supabase);
 
 export default function WorkshopDetailsPage() {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
 
+  return (
+    <WorkshopDetails key={`${id}:${user?.id}`} id={id} userId={user?.id} />
+  );
+}
+
+function WorkshopDetails({ id, userId }: { id: string; userId?: string }) {
   const [workshop, setWorkshop] = useState<Workshop | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [registering, setRegistering] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState<"register" | "cancel" | null>(
+    null,
+  );
+  const [message, setMessage] = useState("");
+  const [today, setToday] = useState(localToday);
+  const busy = useRef(false);
+  const mounted = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const confirmTrigger = useRef<HTMLButtonElement | null>(null);
+  const dismissConfirmation = useRef<HTMLButtonElement>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(
     null,
   );
   const [registeredCount, setRegisteredCount] = useState(0);
   const [registered, setRegistered] = useState(false);
   const [verified, setVerified] = useState(false);
+
+  useEffect(() => {
+    if (confirming) dismissConfirmation.current?.focus();
+  }, [confirming]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const timer = setInterval(() => setToday(localToday()), 30_000);
+    return () => {
+      mounted.current = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -75,40 +110,77 @@ export default function WorkshopDetailsPage() {
     };
   }, [id]);
 
-  async function handleRegister() {
+  async function confirmRegistration() {
     if (
-      registering ||
-      registered ||
+      busy.current ||
+      !confirming ||
       !workshop ||
-      (workshop.capacity !== null && registeredCount >= workshop.capacity)
+      (confirming === "register" &&
+        (registered ||
+          !verified ||
+          (workshop.capacity !== null &&
+            registeredCount >= workshop.capacity))) ||
+      (confirming === "cancel" && (!registered || isPastEvent(workshop)))
     )
       return;
 
-    setRegistering(true);
+    const action = confirming;
+    busy.current = true;
+    setSaving(true);
     setRegistrationError(null);
+    setMessage("");
 
     try {
-      await registerForWorkshop(id);
-      setRegistered(true);
-      setRegisteredCount(count => count + 1);
-    } catch (err) {
-      setRegistrationError(
-        err instanceof Error ? err.message : "Could not register for workshop.",
+      if (action === "cancel") {
+        if (!userId)
+          throw new Error("Your session changed. Please sign in again.");
+        await api.cancelForWorkshop(userId, id);
+      } else {
+        await registerForWorkshop(id);
+      }
+      if (!mounted.current) return;
+      setRegistered(action === "register");
+      setConfirming(null);
+      setMessage(
+        action === "cancel"
+          ? `Registration for ${workshop.name} cancelled.`
+          : `You’re registered for ${workshop.name}.`,
       );
+      heading.current?.focus();
+    } catch (err) {
+      if (mounted.current)
+        setRegistrationError(
+          err instanceof Error
+            ? err.message
+            : action === "cancel"
+              ? "Could not cancel your registration."
+              : "Could not register for workshop.",
+        );
     } finally {
       // Refresh capacity after success or a race for the last available spot.
-      try {
-        const latest = await fetchWorkshop(id);
-        const count = latest ? await fetchWorkshopRegistrationCount(id) : 0;
-        setWorkshop(latest);
-        setRegisteredCount(count);
-        setRegistered(latest ? await isRegisteredForWorkshop(id) : false);
-      } catch {
-        setError(
-          "Could not refresh workshop availability. Please reload the page.",
-        );
+      if (mounted.current) {
+        try {
+          const latest = await fetchWorkshop(id);
+          const [count, isRegistered] = latest
+            ? await Promise.all([
+                fetchWorkshopRegistrationCount(id),
+                isRegisteredForWorkshop(id),
+              ])
+            : ([0, false] as const);
+          if (mounted.current) {
+            setWorkshop(latest);
+            setRegisteredCount(count);
+            setRegistered(isRegistered);
+          }
+        } catch {
+          if (mounted.current)
+            setError(
+              "Could not refresh workshop availability. Please reload the page.",
+            );
+        }
       }
-      setRegistering(false);
+      busy.current = false;
+      if (mounted.current) setSaving(false);
     }
   }
 
@@ -129,13 +201,16 @@ export default function WorkshopDetailsPage() {
       ? null
       : Math.max(0, workshop.capacity - registeredCount);
   const full = remainingSpots === 0;
+  const past = isPastEvent(workshop, today);
 
   return (
     <main>
       <nav aria-label="Participant navigation">
         <Link href="/my-events">My Events</Link>
       </nav>
-      <h1>{workshop.name}</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        {workshop.name}
+      </h1>
 
       <p>{workshop.description ?? "No description provided."}</p>
 
@@ -156,9 +231,30 @@ export default function WorkshopDetailsPage() {
       </dl>
 
       {registrationError && <p role="alert">{registrationError}</p>}
+      <p role="status">{message}</p>
 
       {registered ? (
-        <p role="status">You’re registered for this workshop.</p>
+        <>
+          <p role="status">You’re registered for this workshop.</p>
+          {!past && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={click => {
+                confirmTrigger.current = click.currentTarget;
+                setConfirming("cancel");
+                setRegistrationError(null);
+                setMessage("");
+              }}
+              aria-expanded={confirming === "cancel"}
+              aria-controls={
+                confirming === "cancel" ? "cancel-registration" : undefined
+              }
+            >
+              Cancel registration
+            </button>
+          )}
+        </>
       ) : !verified ? (
         // Unverified users can't sign up; send them to verify instead.
         <p role="status">
@@ -168,11 +264,63 @@ export default function WorkshopDetailsPage() {
       ) : (
         <button
           type="button"
-          onClick={handleRegister}
-          disabled={registering || full}
+          onClick={click => {
+            confirmTrigger.current = click.currentTarget;
+            setConfirming("register");
+            setRegistrationError(null);
+            setMessage("");
+          }}
+          disabled={saving || full}
+          aria-expanded={confirming === "register"}
+          aria-controls={
+            confirming === "register" ? "register-confirmation" : undefined
+          }
         >
-          {registering ? "Registering..." : full ? "Workshop full" : "Register"}
+          {full ? "Workshop full" : "Register"}
         </button>
+      )}
+      {((confirming === "register" && !registered && verified) ||
+        (confirming === "cancel" && registered && !past)) && (
+        <div
+          id={
+            confirming === "cancel"
+              ? "cancel-registration"
+              : "register-confirmation"
+          }
+          aria-busy={saving}
+        >
+          <p>
+            {confirming === "cancel"
+              ? "Cancel your registration for"
+              : "Register for"}{" "}
+            {workshop.name}?
+          </p>
+          <button
+            type="button"
+            ref={dismissConfirmation}
+            disabled={saving}
+            onClick={() => {
+              setConfirming(null);
+              setRegistrationError(null);
+              confirmTrigger.current?.focus();
+            }}
+          >
+            {confirming === "cancel" ? "Keep registration" : "Not now"}
+          </button>{" "}
+          <button
+            type="button"
+            disabled={saving || (confirming === "register" && full)}
+            onClick={() => void confirmRegistration()}
+          >
+            {confirming === "cancel"
+              ? saving
+                ? "Cancelling…"
+                : "Yes, cancel registration"
+              : saving
+                ? "Registering…"
+                : "Confirm"}
+          </button>
+        </div>
       )}
     </main>
   );

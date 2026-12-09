@@ -81,5 +81,18 @@ export function createMyEventsData(client: SupabaseClient) {
         "Could not cancel your registration. Please refresh and try again.",
       );
   }
-  return { list, cancel };
+  async function cancelForWorkshop(
+    expectedUserId: string,
+    workshopId: string,
+  ): Promise<void> {
+    const events = await list(expectedUserId);
+    const event = events.find(row => row.workshop.id === workshopId);
+    if (!event)
+      throw new Error(
+        "This registration is no longer available. Refresh your events.",
+      );
+    await cancel(expectedUserId, event.id);
+  }
+
+  return { list, cancel, cancelForWorkshop };
 }
