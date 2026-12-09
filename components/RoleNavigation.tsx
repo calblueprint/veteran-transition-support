@@ -16,6 +16,7 @@ export default function RoleNavigation() {
     !isAdmin &&
     (pathname === "/profile" ||
       pathname === "/dashboard" ||
+      pathname === "/events" ||
       pathname === "/my-events" ||
       pathname === "/onboarding" ||
       pathname.startsWith("/onboarding/"))
