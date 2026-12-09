@@ -47,7 +47,7 @@ export function ParticipantShell({
   active: ShellPage;
   children: ReactNode;
 }) {
-  const { signOut } = useAuth();
+  const { signOut, isAdmin } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
   const name = `${profile.first_name} ${profile.last_name}`.trim();
@@ -97,7 +97,7 @@ export function ParticipantShell({
         <div className={styles.userCard}>
           <div className={styles.avatar} aria-hidden="true">
             {initials || "VTS"}
-            {profile.verification_status && (
+            {(isAdmin || profile.verification_status) && (
               <span className={styles.avatarCheck}>
                 <CheckCircleIcon size={16} />
               </span>
@@ -107,12 +107,16 @@ export function ParticipantShell({
             <p className={styles.userName}>{name || "Your account"}</p>
             <p
               className={
-                profile.verification_status
+                isAdmin || profile.verification_status
                   ? styles.statusVerified
                   : styles.statusUnverified
               }
             >
-              {profile.verification_status ? "Verified" : "Unverified"}
+              {isAdmin
+                ? "Admin"
+                : profile.verification_status
+                  ? "Verified"
+                  : "Unverified"}
             </p>
           </div>
         </div>

@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { saveParticipantProfileFields } from "@/actions/supabase/queries/participants";
 import styles from "@/app/(participant)/profile/profile-page.module.css";
 import { Button } from "@/components/Button";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   AFFILIATIONS,
   EDUCATION_LEVELS,
@@ -83,7 +84,9 @@ function EditableCard({
   const pending = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
-  const unverified = !profile.verification_status;
+  const { isAdmin } = useAuth();
+  // CHANGED: admins are not participants, so they are never "unverified".
+  const unverified = !isAdmin && !profile.verification_status;
 
   useEffect(() => {
     if (editing)
@@ -236,7 +239,9 @@ function ProfileEditor({
   const [editingFiles, setEditingFiles] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [accountError, setAccountError] = useState("");
-  const unverified = !profile.verification_status;
+  const { isAdmin } = useAuth();
+  // CHANGED: admins are not participants, so they are never "unverified".
+  const unverified = !isAdmin && !profile.verification_status;
   const joined = new Date(joinedAt);
   const memberSince = Number.isNaN(joined.getTime())
     ? ""
@@ -324,7 +329,7 @@ function ProfileEditor({
           <div className={styles.goldRule} />
           <p>
             {memberSince && `Member since ${memberSince} · `}
-            {unverified ? "Unverified" : "Verified"}
+            {isAdmin ? "Admin" : unverified ? "Unverified" : "Verified"}
           </p>
         </div>
         {accountError && (
@@ -332,19 +337,35 @@ function ProfileEditor({
             {accountError}
           </p>
         )}
-        <section
-          id="id-verification"
-          className={styles.statusBanner}
-          aria-label="Profile verification"
-        >
-          <div>
-            <h2>Veteran status verification</h2>
-            <IdVerification
-              userId={profile.id}
-              verified={profile.verification_status}
-            />
-          </div>
-        </section>
+        {isAdmin ? (
+          <section
+            id="id-verification"
+            className={styles.statusBanner}
+            aria-label="Admin account"
+          >
+            <div>
+              <h2>Admin account</h2>
+              <p>
+                You are signed in as an admin, so you do not need to verify your
+                veteran status. Verification applies to participants only.
+              </p>
+            </div>
+          </section>
+        ) : (
+          <section
+            id="id-verification"
+            className={styles.statusBanner}
+            aria-label="Profile verification"
+          >
+            <div>
+              <h2>Veteran status verification</h2>
+              <IdVerification
+                userId={profile.id}
+                verified={profile.verification_status}
+              />
+            </div>
+          </section>
+        )}
         <div className={styles.cards}>
           <EditableCard
             title="Personal info"

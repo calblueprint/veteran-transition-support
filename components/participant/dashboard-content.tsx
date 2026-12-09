@@ -5,6 +5,7 @@ import type { Workshop } from "@/types/workshop";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchUpcomingWorkshops } from "@/actions/supabase/queries/workshops";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   buildReminders,
   dateBlock,
@@ -113,7 +114,9 @@ export function DashboardView({
 }) {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
-  const verified = profile.verification_status;
+  const { isAdmin } = useAuth();
+  // CHANGED: admins are not participants, so they never get verify prompts.
+  const verified = profile.verification_status || isAdmin;
 
   const reminders = buildReminders({
     workshops: workshops ?? [],
@@ -224,6 +227,7 @@ export function DashboardView({
                         workshop={workshop}
                         registered={registeredIds.has(workshop.id)}
                         verified={verified}
+                        isAdmin={isAdmin}
                       />
                     </li>
                   ))}
@@ -258,10 +262,12 @@ function EventCard({
   workshop,
   registered,
   verified,
+  isAdmin,
 }: {
   workshop: Workshop;
   registered: boolean;
   verified: boolean;
+  isAdmin: boolean;
 }) {
   const start = workshop.start_date;
   const block = start ? dateBlock(start) : null;
@@ -300,6 +306,13 @@ function EventCard({
             <CheckCircleIcon size={16} />
             You’re registered
           </div>
+        ) : isAdmin ? (
+          <Link
+            href={`/events/${workshop.id}`}
+            className={styles.registerButton}
+          >
+            View event
+          </Link>
         ) : !verified ? (
           <Link
             href="/profile#id-verification"
