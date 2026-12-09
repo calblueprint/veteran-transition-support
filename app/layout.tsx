@@ -12,8 +12,10 @@ const sans = Inter({
 
 // site metadata - what shows up on embeds
 export const metadata: Metadata = {
-  title: "Project Name",
-  description: "Description of project",
+  // CHANGED: replaced the template placeholders.
+  title: "Veteran Transition Support",
+  description:
+    "Participant portal for service members, veterans, and their spouses.",
 };
 
 export default function RootLayout({

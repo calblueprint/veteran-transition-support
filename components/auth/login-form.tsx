@@ -58,7 +58,7 @@ export function LoginForm() {
         }
         return;
       }
-      router.replace("/profile");
+      router.replace("/dashboard");
     } catch {
       setError("Unable to log in. Please try again.");
     } finally {
