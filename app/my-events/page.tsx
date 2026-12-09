@@ -96,6 +96,7 @@ function MyEvents({ userId }: { userId: string }) {
   return (
     <main className={styles.page}>
       <nav className={styles.nav} aria-label="Participant navigation">
+        <Link href="/dashboard">Home</Link>
         <Link href="/profile">Profile</Link>
         <Link href="/events">Browse events</Link>
       </nav>

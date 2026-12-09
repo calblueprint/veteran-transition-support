@@ -296,6 +296,7 @@ function ProfileEditor({
           />
         </Link>
         <nav aria-label="Participant navigation" className={styles.navActions}>
+          <Link href="/dashboard">Home</Link>
           <Link href="/my-events">My events</Link>
           {unverified && (
             <Link className={styles.verifyButton} href="#id-verification">
